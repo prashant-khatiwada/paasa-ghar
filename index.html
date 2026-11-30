@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+<!--
+  Paasa Ghar
+  Written by Prashant Khatiwada.
+  Released under the MIT License (see LICENSE).
+  Bundled libraries and their licenses: THIRD_PARTY_NOTICES.txt.
+-->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -198,6 +204,12 @@
   .joinrow input::placeholder { color: #5f5140; letter-spacing: .1em; font-size: 13px; font-weight: 600; }
   #hostBox { display: none; margin-top: 12px; padding: 14px; border-radius: 14px; background: rgba(242, 193, 78, .08); border: 1px dashed rgba(242, 193, 78, .5); text-align: center; }
   #code { font-size: 32px; letter-spacing: .3em; color: var(--gold); font-weight: 900; margin-top: 6px; }
+  /* The room code row: the code and a copy button side by side. */
+  .codeRow { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .copyBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; margin-top: 6px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
+  .copyBtn:hover { background: rgba(255, 255, 255, .08); }
+  .copyBtn.done { border-color: rgba(245, 197, 24, .6); color: var(--gold); }
   #err { color: #ff9a8a; min-height: 18px; font-size: 13px; margin-top: 10px; text-align: center; }
   .foot-note { font-size: 12px; color: var(--muted); text-align: center; margin-top: 16px; }
 
@@ -631,7 +643,13 @@
     </div>
     <div id="hostBox">
       <div>Share this room code with player 2</div>
-      <div id="code"></div>
+      <div class="codeRow">
+        <div id="code"></div>
+        <button class="copyBtn" id="btnCopyCode" type="button" title="Copy room code" aria-label="Copy room code">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span id="copyLabel">Copy</span>
+        </button>
+      </div>
       <div class="foot-note">Waiting for player 2 to join...</div>
     </div>
 
@@ -6275,6 +6293,16 @@ function showWinner(s) {
   }, 900);
 }
 
+// UNFINISHED (planned for a later version): undo the last move. Only the host may undo,
+// so the two browsers cannot drift apart. Written by Prashant Khatiwada.
+// function undoLast() {
+//   if (!session.isHost || !session.undo) return;
+//   const prev = session.undo.pop();
+//   if (!prev) return;
+//   setState(prev, []);
+//   sendAll({ t: 'state', st: prev, ev: [] });
+// }
+
 // Every action goes through here. Guests send it to the host. The host applies it and broadcasts.
 // A viewer never sends an action: it only watches.
 function act(a) {
@@ -6428,6 +6456,8 @@ function startLoop() { frame(); }
  * net.js
  *
  * Online play through PeerJS: hosting a room and joining one.
+ *
+ * Written by Prashant Khatiwada.
  */
 
 // ---------- Online play (PeerJS, WebRTC with a public signalling broker) ----------
@@ -6437,6 +6467,25 @@ function randCode() {
   for (let i = 0; i < 5; i++) s += C[Math.floor(Math.random() * C.length)];
   return s;
 }
+
+// UNFINISHED (planned for a later version): a TURN relay for networks that block direct connections.
+// Fill in a TURN provider, then pass this config to new Peer(). Use short-lived credentials,
+// because this page is public and anyone can read them.
+// const PEER_CONFIG = {
+//   config: {
+//     iceServers: [
+//       { urls: 'stun:stun.example.org:3478' },
+//       { urls: 'turn:turn.example.org:3478', username: 'TEMP_USER', credential: 'TEMP_CREDENTIAL' },
+//     ],
+//   },
+// };
+// session.peer = new Peer('paasa-' + session.roomCode, PEER_CONFIG);
+
+// TODO (later version): when player 2 leaves, let the next viewer take the seat.
+// function promoteViewer(c) {
+//   session.viewers = session.viewers.filter((v) => v !== c);
+//   seatPlayer(c);
+// }
 
 // Seat the first guest as player 2. The host applies that player's moves and sends the state to everyone.
 function seatPlayer(c) {
@@ -6565,6 +6614,33 @@ document.querySelectorAll('#diceSeg [data-dice]').forEach((c) => c.addEventListe
 
 $('btnCpu').onclick = () => { ensureAudio(); startMusic(); startGame('cpu'); };
 $('btnHot').onclick = () => { ensureAudio(); startMusic(); startGame('hot'); };
+// Copy the room code. The clipboard API needs a secure page, so a hidden text box is the fallback.
+let copyTimer = null;
+$('btnCopyCode').onclick = async () => {
+  const code = $('code').textContent.trim();
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(code);
+    ok = true;
+  } catch (e) {
+    const t = document.createElement('textarea');
+    t.value = code;
+    t.setAttribute('readonly', '');
+    t.style.position = 'fixed';
+    t.style.opacity = '0';
+    document.body.appendChild(t);
+    t.select();
+    ok = document.execCommand('copy');
+    t.remove();
+  }
+  $('copyLabel').textContent = ok ? 'Copied' : 'Copy failed';
+  $('btnCopyCode').classList.toggle('done', ok);
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    $('copyLabel').textContent = 'Copy';
+    $('btnCopyCode').classList.remove('done');
+  }, 1500);
+};
 $('btnHost').onclick = () => { ensureAudio(); startMusic(); $('btnHost').disabled = true; netHost(); };
 $('btnJoin').onclick = () => {
   const c = $('joinCode').value.trim().toUpperCase();
@@ -6638,8 +6714,15 @@ $('btnSfx').onclick = () => {
 /**
  * main.js - entry point.
  *
+ * Paasa Ghar. Written by Prashant Khatiwada.
+ *
  * Wires the modules together and starts the game. Import order matters only for
  * side effects: menu.js, input.js and net.js attach their event handlers when loaded.
+ *
+ * TODO for later versions (not started):
+ *   - Let a viewer take the empty seat when player 2 leaves.
+ *   - Add a TURN relay so players on blocked networks can connect.
+ *   - Save a finished game to the room history.
  */
 
 // Refresh the heads-up display whenever the board starts or stops moving.
