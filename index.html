@@ -210,6 +210,12 @@
     border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
   .copyBtn:hover { background: rgba(255, 255, 255, .08); }
   .copyBtn.done { border-color: rgba(245, 197, 24, .6); color: var(--gold); }
+  /* Player names: one field per colour. */
+  .names { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .names label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  .names input { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); color: var(--text);
+    padding: 0 12px; font-size: 15px; font-weight: 700; text-transform: none; letter-spacing: 0; }
+  .names input:disabled { opacity: .5; }
   #err { color: #ff9a8a; min-height: 18px; font-size: 13px; margin-top: 10px; text-align: center; }
   .foot-note { font-size: 12px; color: var(--muted); text-align: center; margin-top: 16px; }
 
@@ -624,13 +630,19 @@
       <p>A race of cowries and sticks on a cross-shaped cloth board</p>
     </div>
 
-    <div class="section-title">1. Choose your dice</div>
+    <div class="section-title">1. Player names</div>
+    <div class="names">
+      <label>Gold <input id="nameGold" maxlength="16" placeholder="Gold" autocomplete="off" spellcheck="false"></label>
+      <label>Crimson <input id="nameCrimson" maxlength="16" placeholder="Crimson" autocomplete="off" spellcheck="false"></label>
+    </div>
+
+    <div class="section-title">2. Choose your dice</div>
     <div class="segment" id="diceSeg">
       <button class="seg" id="dcShells" type="button" data-dice="shells">Cowrie shells</button>
       <button class="seg on" id="dcSticks" type="button" data-dice="sticks">Stick dice</button>
     </div>
 
-    <div class="section-title">2. Choose how to play</div>
+    <div class="section-title">3. Choose how to play</div>
     <div class="modes">
       <button class="btn" id="btnCpu" type="button">Play vs Computer</button>
       <button class="btn ghost" id="btnHot" type="button">Two players, one screen</button>
@@ -647,13 +659,18 @@
         <div id="code"></div>
         <button class="copyBtn" id="btnCopyCode" type="button" title="Copy room code" aria-label="Copy room code">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-          <span id="copyLabel">Copy</span>
+          <span id="copyLabel" data-base="Copy">Copy</span>
+        </button>
+      </div>
+      <div class="codeRow">
+        <button class="copyBtn" id="btnCopyLink" type="button" title="Copy an invite link that fills in the room code">
+          <span id="linkLabel" data-base="Copy invite link">Copy invite link</span>
         </button>
       </div>
       <div class="foot-note">Waiting for player 2 to join...</div>
     </div>
 
-    <div class="section-title">3. Join an online room</div>
+    <div class="section-title">4. Join an online room</div>
     <div class="joinrow">
       <input id="joinCode" placeholder="ROOM CODE" maxlength="5" autocomplete="off" spellcheck="false">
       <button class="btn ghost" id="btnJoin" type="button">Join</button>
@@ -4509,9 +4526,10 @@ const SIDX = [RING.findIndex(([r, c]) => r === 18 && c === 8), RING.findIndex(([
 // p = 1..72. Both players run counter-clockwise round the board.
 const trackIdx = (pl, p) => (SIDX[pl] - (p - 1) + TRACK * 2) % TRACK;
 
-function newState(diceMode) {
+function newState(diceMode, names = NAMES) {
   const n = PIECE_COUNT;
   return {
+    names: [...names],       // the two player names, used on the cards and in messages
     turn: 0,
     phase: 'roll',           // 'roll' | 'move' | 'over'
     diceMode,                // 'shells' | 'sticks'
@@ -4562,8 +4580,8 @@ function capturesAt(st, pl, to) {
 
 // Rang & Bajrang landing rules.
 // 1. Two or more opponent pieces on a square block it. A single opponent piece is captured, unless the square is a castle.
-// 2. Own Rang and own Bajrang may not end a move on the same square. In a stick throw, a piece may
-//    pass through such a square if the same piece uses the rest of the throw to move on.
+// 2. Own Rang and own Bajrang may not land on the same square, and may not stop on it during a throw.
+//    A single move may jump over such a square, if it ends beyond it.
 const opponentOK = (st, pl, to) => {
   if (to < 1 || to > TRACK) return true;
   const cell = trackIdx(pl, to), o = 1 - pl;
@@ -4575,18 +4593,6 @@ const ownConflict = (st, pl, i, to) => {
   const cell = trackIdx(pl, to);
   return st.pieces[pl].some((q, j) => isRang(j) !== isRang(i) && q >= 1 && q <= TRACK && trackIdx(pl, q) === cell);
 };
-// Can piece i, standing on square `to` with `left` moves still to play, end the throw on a legal square?
-function canMoveOn(st, pl, i, to, left) {
-  for (let v = 1; v <= left; v++) {
-    const t = to + v;
-    if (t > FIN) continue;
-    if (t > TRACK && to <= TRACK && !mayGoHome(st, pl, i)) continue;
-    if (t <= TRACK && (ownConflict(st, pl, i, t) || !opponentOK(st, pl, t))) continue;
-    return true;
-  }
-  return false;
-}
-
 // Every legal (piece, value) pair for the player to move.
 function legalMoves(st) {
   const pl = st.turn, out = [];
@@ -4611,13 +4617,10 @@ function legalMoves(st) {
         if (p <= TRACK && to > TRACK && !mayGoHome(st, pl, i)) return;
       }
       if (!opponentOK(st, pl, to)) return;
-      let transit = false;
-      if (ownConflict(st, pl, i, to)) {
-        // Only in a stick throw, and only if this piece can use the rest of the throw to move on.
-        if (st.diceMode !== 'sticks' || st.remain[0] <= v || !canMoveOn(st, pl, i, to, st.remain[0] - v)) return;
-        transit = true;
-      }
-      out.push({ i, v, to, hit: capturesAt(st, pl, to).length > 0, transit });
+      // A Rang or Bajrang never stops on a square with its own other type, not even mid-throw.
+      // A move may jump over that square, but only a move that ends beyond it.
+      if (ownConflict(st, pl, i, to)) return;
+      out.push({ i, v, to, hit: capturesAt(st, pl, to).length > 0, transit: false });
     });
   }
   return out;
@@ -4665,7 +4668,7 @@ function doRoll(st) {
     ns.dice = { vals: r.vals, extra: true };
     ns.remain = [n];
     ns.phase = 'roll';
-    ns.msg = `${NAMES[st.turn]} rolled ${shown}: ${n} moves kept. Throw again.`;
+    ns.msg = `${st.names[st.turn]} rolled ${shown}: ${n} moves kept. Throw again.`;
     return { st: ns, ev: ['roll'] };
   }
   ns.dice = { vals: r.vals, extra: r.extra };
@@ -4678,11 +4681,11 @@ function doRoll(st) {
     ns.phase = 'roll';
     ns.dice = null;
     ns.remain = [];
-    ns.msg = `${NAMES[st.turn]} rolled ${shown}: no move. ${NAMES[ns.turn]} to roll${r.extra ? ' (bonus roll)' : ''}.`;
+    ns.msg = `${st.names[st.turn]} rolled ${shown}: no move. ${st.names[ns.turn]} to roll${r.extra ? ' (bonus roll)' : ''}.`;
     ev.push('pass');
   } else {
     ns.phase = 'move';
-    ns.msg = `${NAMES[st.turn]} rolled ${shown}. Move a piece.`;
+    ns.msg = `${st.names[st.turn]} rolled ${shown}. Move a piece.`;
   }
   return { st: ns, ev };
 }
@@ -4717,13 +4720,13 @@ function doMove(st, i, v) {
   if (ns.pieces[pl].every((p) => p === FIN)) {
     ns.phase = 'over';
     ns.winner = pl;
-    ns.msg = `${NAMES[pl]} wins!`;
+    ns.msg = `${st.names[pl]} wins!`;
     ev.push('win');
     return { st: ns, ev };
   }
   if (ns.remain.length && legalMoves(ns).length) {
     ns.phase = 'move';
-    ns.msg = `${NAMES[pl]}: ${ns.remain.join(', ')} left to play.`;
+    ns.msg = `${st.names[pl]}: ${ns.remain.join(', ')} left to play.`;
     return { st: ns, ev };
   }
   // Turn ends. A 6 (shells) or a three of a kind (sticks) gives a bonus roll. Shells also give one after a capture.
@@ -4734,7 +4737,7 @@ function doMove(st, i, v) {
   ns.remain = [];
   ns.moveType = null;
   ns.transit = null;
-  ns.msg = `${NAMES[ns.turn]} to roll${bonus ? ' (bonus roll)' : ''}.`;
+  ns.msg = `${st.names[ns.turn]} to roll${bonus ? ' (bonus roll)' : ''}.`;
   return { st: ns, ev };
 }
 
@@ -5793,6 +5796,10 @@ const session = {
   stats: { captures: [0, 0], captured: [0, 0] },
   winShown: false,         // the win overlay has been shown for this game
   turnView: true,          // two players, one screen: swing the camera to the player whose turn it is
+  names: [...NAMES],       // online and local: the two player names (Gold, Crimson)
+  myName: '',              // online: the name this browser sent for its own colour
+  netStatus: '',           // online: the status shown on the room label
+  leaving: false,          // online: true when this browser should not try to reconnect
 };
 
 // Online, host: how many browsers may watch one game, in addition to the two players.
@@ -5807,7 +5814,20 @@ function sendAll(msg) {
 // Show an error line under the menu.
 const err = (t) => { $('err').textContent = t; };
 // The name shown for a player. In a computer game, player 1 is the computer.
-const who = (pl) => (session.mode === 'cpu' && pl === 1 ? 'Computer' : NAMES[pl]);
+const who = (pl) => (game.st && game.st.names ? game.st.names[pl] : NAMES[pl]);
+
+// A typed name: letters, digits, spaces, dots, apostrophes and hyphens only, up to 16 characters.
+const cleanName = (v, fallback) => {
+  const t = String(v || '').replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  return t || fallback;
+};
+// The two names typed in the menu. Gold uses the Gold field. Crimson uses the Crimson field, or the computer.
+const menuNames = (mode) => [
+  cleanName($('nameGold').value, NAMES[0]),
+  mode === 'cpu' ? 'Computer' : cleanName($('nameCrimson').value, NAMES[1]),
+];
+// The link that opens the game with the room code filled in.
+const inviteLink = (code) => location.href.split('?')[0].split('#')[0] + '?room=' + code;
 // Show or hide a panel by its element id.
 const toggleOpen = (id, on) => $(id).classList.toggle('open', on);
 
@@ -6219,7 +6239,19 @@ function showChoices(legal) {
   box.appendChild(c);
 }
 
+// The room label: the room code, the connection status and the watcher count. It shows before a game starts too.
+function renderRoomChip() {
+  const online = session.mode === 'online';
+  $('roomChip').style.display = online ? 'inline-block' : 'none';
+  let watch = '';
+  if (session.isHost && session.viewers.length) watch = ` · ${session.viewers.length} watching`;
+  if (!session.isHost && session.viewer) watch = ' · watching';
+  const status = session.netStatus ? ` · ${session.netStatus}` : '';
+  $('roomChip').textContent = online ? `Room ${session.roomCode}${status}${watch}` : '';
+}
+
 function hud() {
+  renderRoomChip();
   const s = game.st;
   if (!s) return;
   renderTurn(s);
@@ -6234,12 +6266,6 @@ function hud() {
   $('rollBtn').disabled = !canRoll;
   $('rollBtn').textContent = s.phase === 'roll' ? (s.diceMode === 'sticks' ? 'Throw sticks' : 'Throw shells') : 'Roll';
   $('rollBtn').classList.toggle('ready', s.phase === 'roll' && canRoll && !busy());
-  $('roomChip').style.display = session.mode === 'online' ? 'inline-block' : 'none';
-  // The room label also says how many browsers are watching.
-  let watch = '';
-  if (session.isHost && session.viewers.length) watch = ` · ${session.viewers.length} watching`;
-  if (!session.isHost && session.viewer) watch = ' · watching';
-  $('roomChip').textContent = session.mode === 'online' ? `Room ${session.roomCode}${watch}` : '';
   let hint = '';
   if (s.phase === 'over') hint = 'Game over.';
   else if (session.mode === 'cpu' && s.turn === 1) hint = 'Computer is thinking...';
@@ -6269,11 +6295,11 @@ function setState(s, ev) {
     if (session.turnView) turnView(s.turn);
   }
   sfx(ev);
-  if (ev && ev.includes('capture')) { session.stats.captures[actor]++; session.stats.captured[1 - actor]++; toast(`Capture! ${NAMES[actor]} sent a piece back to base`, actor === session.me || session.mode === 'hot' || session.mode === 'cpu' && actor === 0 ? 'good' : 'bad'); }
-  if (ev && ev.includes('home')) toast(`${NAMES[actor]} piece reached the centre`, 'good');
-  if (ev && ev.includes('enter') && !ev.includes('capture')) toast(`${NAMES[actor]} entered a piece`);
-  if (ev && ev.includes('pass')) toast(`No legal move for ${NAMES[actor]}`, 'bad');
-  if (s.phase === 'roll' && s.msg && s.msg.includes('bonus roll')) toast(`${NAMES[s.turn]} gets a bonus roll`, 'good');
+  if (ev && ev.includes('capture')) { session.stats.captures[actor]++; session.stats.captured[1 - actor]++; toast(`Capture! ${s.names[actor]} sent a piece back to base`, actor === session.me || session.mode === 'hot' || session.mode === 'cpu' && actor === 0 ? 'good' : 'bad'); }
+  if (ev && ev.includes('home')) toast(`${s.names[actor]} piece reached the centre`, 'good');
+  if (ev && ev.includes('enter') && !ev.includes('capture')) toast(`${s.names[actor]} entered a piece`);
+  if (ev && ev.includes('pass')) toast(`No legal move for ${s.names[actor]}`, 'bad');
+  if (s.phase === 'roll' && s.msg && s.msg.includes('bonus roll')) toast(`${s.names[s.turn]} gets a bonus roll`, 'good');
   if (s.phase === 'over' && !session.winShown) showWinner(s);
   if (session.mode === 'cpu' && s.turn === 1 && s.phase !== 'over') aiStep(s);
 }
@@ -6287,7 +6313,7 @@ function showWinner(s) {
     const rollsCount = s.rollId;
     $('winStats').innerHTML = `
       <div><b>${rollsCount}</b>throws</div>
-      <div><b>${session.stats.captures[0]} / ${session.stats.captures[1]}</b>captures (Gold / Crimson)</div>
+      <div><b>${session.stats.captures[0]} / ${session.stats.captures[1]}</b>captures (${s.names[0]} / ${s.names[1]})</div>
       <div><b>${s.dice ? s.dice.vals.length : 0}</b>last throw</div>`;
     $('winOverlay').classList.add('open');
   }, 900);
@@ -6339,7 +6365,8 @@ function startGame(m) {
   session.stats = { captures: [0, 0], captured: [0, 0] };
   session.winShown = false;
   $('menu').style.display = 'none';
-  setState(newState(session.chosenDice), []);
+  session.names = menuNames(m);
+  setState(newState(session.chosenDice, session.names), []);
 }
 
 /**
@@ -6458,14 +6485,117 @@ function startLoop() { frame(); }
  * Online play through PeerJS: hosting a room and joining one.
  *
  * Written by Prashant Khatiwada.
+ *
+ * Roles. The host holds the rules. The first guest is player 2. Later guests watch, up to MAX_VIEWERS.
+ * A watcher takes the seat when it is empty. Every guest sends a hello message with its name.
+ * Every message from the host is a role, a state, or a full notice.
  */
 
-// ---------- Online play (PeerJS, WebRTC with a public signalling broker) ----------
+// Online play (PeerJS, WebRTC with a public signalling broker).
+
+// Wait times in milliseconds after a dropped connection. The guest tries again this many times, then gives up.
+const RETRY_DELAYS = [1000, 2000, 4000, 8000, 16000];
+
+// How long the host keeps player 2's seat after its browser drops. It is longer than the guest's whole
+// retry schedule, so a guest that comes back still finds its own seat.
+const SEAT_HOLD_MS = RETRY_DELAYS.reduce((a, b) => a + b, 0) + 3000;
+
 function randCode() {
   const C = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let s = '';
   for (let i = 0; i < 5; i++) s += C[Math.floor(Math.random() * C.length)];
   return s;
+}
+
+// Host: show a status on the room label.
+function setHostStatus(t) {
+  session.netStatus = t;
+  hud();
+}
+
+// Host: the first watcher that is still connected takes an empty seat. Returns true when one did.
+function promoteViewer() {
+  const v = session.viewers.find((x) => x.open);
+  if (!v) return false;
+  session.viewers = session.viewers.filter((x) => x !== v);
+  wirePlayer(v);
+  v.send({ t: 'role', role: 'player' });
+  if (game.st) sendAll({ t: 'state', st: game.st, ev: [] });
+  setHostStatus('Connected');
+  return true;
+}
+
+// Host: player 2 dropped. Keep the seat for the same browser to come back, then give it to a watcher.
+function holdSeat(peerId) {
+  session.seatHeldBy = peerId;
+  setHostStatus('Player 2 reconnecting');
+  clearTimeout(session.seatTimer);
+  session.seatTimer = setTimeout(() => {
+    session.seatTimer = null;
+    session.seatHeldBy = null;
+    if (promoteViewer()) {
+      toast('Player 2 left. A viewer has taken the seat.', 'bad');
+      return;
+    }
+    setHostStatus('Waiting for player 2');
+    toast('The other player left the game', 'bad');
+  }, SEAT_HOLD_MS);
+}
+
+// Host: a guest that is player 2 sent its name. Start a new game with it, or update the names in a game in progress.
+function onHello(d) {
+  const name = cleanName(d.name, NAMES[1]);
+  if (!game.st || game.st.phase === 'over') {
+    session.names = [session.names[0], name];
+    session.history = [];
+    session.lastMsg = null;
+    setState(newState(session.chosenDice, session.names), []);
+  } else if (name !== session.names[1]) {
+    // A game in progress keeps its turns. Only the Crimson name changes.
+    session.names = [session.names[0], name];
+    setState({ ...game.st, names: [...session.names] }, []);
+  }
+  if (game.st) sendAll({ t: 'state', st: game.st, ev: [] });
+  setHostStatus('Connected');
+}
+
+// Host: the connection that holds the seat of player 2. The seat holds one connection at a time.
+function wirePlayer(c) {
+  session.conn = c;
+  c.on('data', (d) => {
+    if (!d) return;
+    if (d.t === 'act' && d.action && d.action.pl === 1) act(d.action);
+    if (d.t === 'hello') onHello(d);
+  });
+  c.on('close', () => {
+    if (session.conn !== c) return;   // a replaced connection: the seat has a new owner
+    session.conn = null;
+    holdSeat(c.peer);
+  });
+}
+
+// Host: seat a browser as player 2.
+function seatPlayer(c) {
+  wirePlayer(c);
+  c.on('open', () => {
+    err('');
+    $('menu').style.display = 'none';
+    c.send({ t: 'role', role: 'player' });   // the guest answers with its name (hello)
+  });
+}
+
+// Host: add a watcher. A watcher gets the current game and every later state. It cannot send moves.
+function seatViewer(c) {
+  session.viewers.push(c);
+  c.on('open', () => {
+    c.send({ t: 'role', role: 'viewer' });
+    if (game.st) c.send({ t: 'state', st: game.st, ev: [] });
+    hud();
+  });
+  c.on('close', () => {
+    session.viewers = session.viewers.filter((v) => v !== c);
+    hud();
+  });
 }
 
 // UNFINISHED (planned for a later version): a TURN relay for networks that block direct connections.
@@ -6481,70 +6611,45 @@ function randCode() {
 // };
 // session.peer = new Peer('paasa-' + session.roomCode, PEER_CONFIG);
 
-// TODO (later version): when player 2 leaves, let the next viewer take the seat.
-// function promoteViewer(c) {
-//   session.viewers = session.viewers.filter((v) => v !== c);
-//   seatPlayer(c);
-// }
-
-// Seat the first guest as player 2. The host applies that player's moves and sends the state to everyone.
-function seatPlayer(c) {
-  session.conn = c;
-  c.on('open', () => {
-    err('');
-    $('menu').style.display = 'none';
-    c.send({ t: 'role', role: 'player' });
-    // A guest who rejoins during a game gets the current game. Only a new game starts a new state.
-    if (!game.st || game.st.phase === 'over') {
-      session.history = [];
-      session.lastMsg = null;
-      setState(newState(session.chosenDice), []);
-    }
-    sendAll({ t: 'state', st: game.st, ev: [] });
-    hud();
-  });
-  // Only the seated player's moves are accepted. A viewer has no listener, so its messages are ignored.
-  c.on('data', (d) => {
-    if (d && d.t === 'act' && d.action && d.action.pl === 1) act(d.action);
-  });
-  c.on('close', () => {
-    session.conn = null;
-    toast('The other player left the game', 'bad');
-    hud();
-  });
-}
-
-// Add a watcher. A viewer gets the current game and receives every later state. It cannot send moves.
-function seatViewer(c) {
-  session.viewers.push(c);
-  c.on('open', () => {
-    c.send({ t: 'role', role: 'viewer' });
-    if (game.st) c.send({ t: 'state', st: game.st, ev: [] });
-    hud();
-  });
-  c.on('close', () => {
-    session.viewers = session.viewers.filter((v) => v !== c);
-    hud();
-  });
-}
-
 function netHost() {
   session.mode = 'online';
   session.isHost = true;
   session.me = 0;
   session.viewer = false;
+  session.viewers = [];
+  session.seatHeldBy = null;
+  session.seatTimer = null;
+  session.names = menuNames('online');
+  session.netStatus = 'Waiting for player 2';
   setSideNow(0);
   session.roomCode = randCode();
-  session.viewers = [];
+  $('nameCrimson').disabled = true;   // online, each browser edits only its own name
   session.peer = new Peer('paasa-' + session.roomCode);
   session.peer.on('open', () => {
     $('code').textContent = session.roomCode;
     $('hostBox').style.display = 'block';
     err('');
+    hud();
   });
   session.peer.on('connection', (c) => {
-    // The first guest plays as player 2. Later guests watch, up to MAX_VIEWERS.
-    if (!session.conn) return seatPlayer(c);
+    // Player 2 came back to its held seat.
+    if (session.seatHeldBy === c.peer) {
+      clearTimeout(session.seatTimer);
+      session.seatTimer = null;
+      session.seatHeldBy = null;
+      return seatPlayer(c);
+    }
+    // The browser that is player 2 has a new connection. The old one is replaced.
+    if (session.conn && session.conn.peer === c.peer) {
+      const old = session.conn;
+      session.conn = null;   // so the old connection's close handler does nothing
+      old.close();
+      return seatPlayer(c);
+    }
+    // A watcher that reconnects replaces its own old connection.
+    session.viewers.filter((v) => v.peer === c.peer).forEach((v) => v.close());
+    session.viewers = session.viewers.filter((v) => v.peer !== c.peer);
+    if (!session.conn && !session.seatHeldBy) return seatPlayer(c);
     if (session.viewers.length < MAX_VIEWERS) return seatViewer(c);
     c.on('open', () => {
       c.send({ t: 'full' });
@@ -6554,12 +6659,13 @@ function netHost() {
   session.peer.on('error', (e) => err('Network error: ' + e.type));
 }
 
-// Apply the role the host gives this browser: player 2 or viewer.
-function setRole(role) {
+// Guest: apply the role the host gives this browser. A player then sends its name.
+function setRole(role, c) {
   session.viewer = role === 'viewer';
   session.me = session.viewer ? -1 : 1;
-  setSideNow(session.viewer ? -1 : 1);   // a player sees their own side; a viewer sees both sides
-  toast(session.viewer ? 'You are watching this game' : 'You are playing as Crimson', 'good');
+  setSideNow(session.viewer ? -1 : 1);   // a player sees its own side; a viewer sees both sides
+  if (!session.viewer) c.send({ t: 'hello', name: session.myName });
+  toast(session.viewer ? 'You are watching this game' : `You are playing as ${session.myName}`, 'good');
   hud();
 }
 
@@ -6569,21 +6675,43 @@ function netJoin(code) {
   session.me = -1;
   session.viewer = false;
   session.full = false;
+  session.leaving = false;
   session.roomCode = code;
   session.history = [];
   session.lastMsg = null;
+  session.myName = cleanName($('nameCrimson').value, NAMES[1]);
+  $('nameGold').disabled = true;   // online, each browser edits only its own name
+  session.netStatus = 'Connecting';
   session.peer = new Peer();
-  session.peer.on('open', () => {
-    session.conn = session.peer.connect('paasa-' + code, { reliable: true });
-    const timer = setTimeout(() => {
-      if (!session.conn || !session.conn.open) err('Room not found. Check the code and try again.');
+
+  let wasConnected = false;   // becomes true after the first good connection; only then do drops retry
+  let attempt = 0;
+  let retryTimer = null;
+  const setNet = (t) => {
+    session.netStatus = t;
+    hud();
+  };
+
+  // Open a connection to the host.
+  const link = () => {
+    const c = session.peer.connect('paasa-' + code, { reliable: true });
+    session.conn = c;
+    const timer = wasConnected ? null : setTimeout(() => {
+      if (!c.open) err('Room not found. Check the code and try again.');
     }, 12000);
-    session.conn.on('open', () => { clearTimeout(timer); err(''); $('menu').style.display = 'none'; });
-    session.conn.on('data', (d) => {
+    c.on('open', () => {
+      clearTimeout(timer);
+      wasConnected = true;
+      attempt = 0;
+      err('');
+      $('menu').style.display = 'none';
+      setNet('Connected');
+    });
+    c.on('data', (d) => {
       if (!d) return;
-      if (d.t === 'role') { setRole(d.role); return; }
+      if (d.t === 'role') return setRole(d.role, c);
       if (d.t === 'full') {
-        // The room already has its players and all viewers. Show the menu again with the reason.
+        // The room has its players and all its watchers. Show the menu again with the reason.
         session.full = true;
         $('menu').style.display = '';
         err('This room already has four viewers. Try another room.');
@@ -6591,12 +6719,43 @@ function netJoin(code) {
         return;
       }
       if (d.t !== 'state') return;
-      if (!game.st) { session.stats = { captures: [0, 0], captured: [0, 0] }; session.winShown = false; }
+      if (!game.st) {
+        session.stats = { captures: [0, 0], captured: [0, 0] };
+        session.winShown = false;
+      }
       setState(d.st, d.ev);
     });
-    session.conn.on('close', () => { if (!session.full) toast('The host left the game', 'bad'); });
+    c.on('close', () => {
+      clearTimeout(timer);
+      if (session.conn !== c || session.leaving || session.full) return;   // an old or intentional close
+      if (wasConnected) retry();   // a drop after a good connection: try again
+    });
+  };
+
+  // After a drop, wait a little longer each time, then give up.
+  const retry = () => {
+    if (retryTimer) return;
+    if (attempt >= RETRY_DELAYS.length) {
+      setNet('Lost');
+      toast('Lost the connection to the room', 'bad');
+      return;
+    }
+    setNet('Reconnecting');
+    const delay = RETRY_DELAYS[attempt++];
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (session.leaving || session.full) return;
+      if (session.peer.destroyed) return setNet('Lost');
+      if (session.peer.disconnected) session.peer.reconnect();   // emits 'open' again, which calls link()
+      else if (session.peer.open) link();
+    }, delay);
+  };
+
+  session.peer.on('open', link);
+  session.peer.on('error', (e) => {
+    if (e.type === 'peer-unavailable' && wasConnected) return retry();   // the host is not reachable yet
+    err('Network error: ' + e.type);
   });
-  session.peer.on('error', (e) => err('Network error: ' + e.type));
 }
 
 /**
@@ -6614,33 +6773,43 @@ document.querySelectorAll('#diceSeg [data-dice]').forEach((c) => c.addEventListe
 
 $('btnCpu').onclick = () => { ensureAudio(); startMusic(); startGame('cpu'); };
 $('btnHot').onclick = () => { ensureAudio(); startMusic(); startGame('hot'); };
-// Copy the room code. The clipboard API needs a secure page, so a hidden text box is the fallback.
-let copyTimer = null;
-$('btnCopyCode').onclick = async () => {
-  const code = $('code').textContent.trim();
-  let ok = false;
+// Copy text to the clipboard. The clipboard API needs a secure page, so a hidden text box is the fallback.
+async function copyToClipboard(text) {
   try {
-    await navigator.clipboard.writeText(code);
-    ok = true;
+    await navigator.clipboard.writeText(text);
+    return true;
   } catch (e) {
     const t = document.createElement('textarea');
-    t.value = code;
+    t.value = text;
     t.setAttribute('readonly', '');
     t.style.position = 'fixed';
     t.style.opacity = '0';
     document.body.appendChild(t);
     t.select();
-    ok = document.execCommand('copy');
+    const ok = document.execCommand('copy');
     t.remove();
+    return ok;
   }
-  $('copyLabel').textContent = ok ? 'Copied' : 'Copy failed';
-  $('btnCopyCode').classList.toggle('done', ok);
-  clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => {
-    $('copyLabel').textContent = 'Copy';
-    $('btnCopyCode').classList.remove('done');
+}
+// Show the result on a copy button for a moment, then restore its label.
+function flashCopy(btn, label, ok) {
+  label.textContent = ok ? 'Copied' : 'Copy failed';
+  btn.classList.toggle('done', ok);
+  clearTimeout(btn.copyTimer);
+  btn.copyTimer = setTimeout(() => {
+    label.textContent = label.dataset.base;
+    btn.classList.remove('done');
   }, 1500);
-};
+}
+$('btnCopyCode').onclick = async () => flashCopy($('btnCopyCode'), $('copyLabel'), await copyToClipboard($('code').textContent.trim()));
+$('btnCopyLink').onclick = async () => flashCopy($('btnCopyLink'), $('linkLabel'), await copyToClipboard(inviteLink($('code').textContent.trim())));
+
+// Opened with ?room=CODE: fill in the room code. The player still taps Join, because browsers want a tap before sound.
+const roomParam = new URLSearchParams(location.search).get('room');
+if (roomParam) {
+  const code = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  if (code) { $('joinCode').value = code; err('Room ' + code + ' is ready. Tap Join.'); }
+}
 $('btnHost').onclick = () => { ensureAudio(); startMusic(); $('btnHost').disabled = true; netHost(); };
 $('btnJoin').onclick = () => {
   const c = $('joinCode').value.trim().toUpperCase();
@@ -6694,7 +6863,7 @@ $('btnAgain').onclick = () => {
   session.lastMsg = null;
   session.stats = { captures: [0, 0], captured: [0, 0] };
   session.winShown = false;
-  setState(newState(session.chosenDice), []);
+  setState(newState(session.chosenDice, session.names), []);
   sendAll({ t: 'state', st: game.st, ev: [] });
 };
 $('btnWinClose').onclick = () => $('winOverlay').classList.remove('open');
@@ -6720,7 +6889,6 @@ $('btnSfx').onclick = () => {
  * side effects: menu.js, input.js and net.js attach their event handlers when loaded.
  *
  * TODO for later versions (not started):
- *   - Let a viewer take the empty seat when player 2 leaves.
  *   - Add a TURN relay so players on blocked networks can connect.
  *   - Save a finished game to the room history.
  */
