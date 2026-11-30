@@ -6139,7 +6139,16 @@ function orbitBy(da) {
 // The camera angle for each player's side, in radians. Gold's side is 0. Crimson's side is turned a little
 // less than half way round, so the dice tray on the right stays out from under the player cards on the left.
 const SIDE_ANGLE = [0, 2.4];
+// Viewers: halfway between the two sides, so both players are in view.
+const VIEWER_ANGLE = (SIDE_ANGLE[0] + SIDE_ANGLE[1]) / 2;
 // Swing the camera to player pl's side over about 0.9 seconds, with easing at both ends.
+// Online: each browser keeps its own view from the start. Player pl (0 or 1) sees that player's side.
+// A viewer (pl -1) sees both players from the middle. No swing. Cancels any swing that is still running.
+function setSideNow(pl) {
+  ++turnToken;
+  viewAngle = pl < 0 ? VIEWER_ANGLE : SIDE_ANGLE[pl];
+  fitView();
+}
 function turnView(pl) {
   const want = SIDE_ANGLE[pl];
   const from = viewAngle, total = want - from;
@@ -6475,6 +6484,7 @@ function netHost() {
   session.isHost = true;
   session.me = 0;
   session.viewer = false;
+  setSideNow(0);
   session.roomCode = randCode();
   session.viewers = [];
   session.peer = new Peer('paasa-' + session.roomCode);
@@ -6499,6 +6509,7 @@ function netHost() {
 function setRole(role) {
   session.viewer = role === 'viewer';
   session.me = session.viewer ? -1 : 1;
+  setSideNow(session.viewer ? -1 : 1);   // a player sees their own side; a viewer sees both sides
   toast(session.viewer ? 'You are watching this game' : 'You are playing as Crimson', 'good');
   hud();
 }
