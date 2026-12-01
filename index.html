@@ -490,6 +490,28 @@
   /* Narrow phones: the top bar has no room for the view button, so the swing stays on and the button is hidden. */
   @media (max-width: 560px) { #btnTurnView, #btnResetView { display: none !important; } }
   @media (prefers-reduced-motion: reduce) { .pcard.active { transform: none; } }
+  /* Phones and small tablets, portrait: the dock is two rows. Row 1 is the dice and the result. Row 2 is the
+     throw button. The title and the odds bar are left out here, so the dice panel is thin. The odds stay on
+     desktop and landscape. */
+  @media (max-width: 900px) and (orientation: portrait) {
+    .dock { gap: 6px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+    .dicepanel { max-height: none; overflow: visible; min-height: 0; padding: 8px; }
+    .dicepanel .dhead, .dicepanel .more, .dicepanel .rule { display: none; }
+    .drow { margin: 0; gap: 8px; flex-wrap: nowrap; align-items: stretch; }
+    .sticks { flex: 1; min-width: 0; gap: 6px; }
+    .stick { width: auto; flex: 1; min-width: 0; height: 60px; }
+    .stick .idx { font-size: 9px; top: 4px; left: 6px; }
+    .stick .face { margin-top: 12px; width: 72%; height: 30px; font-size: 17px; }
+    .shells { flex: 1; min-width: 0; gap: 3px; flex-wrap: nowrap; justify-content: space-between; }
+    .shell { width: 38px; height: 48px; }
+    .shell span { font-size: 8px; letter-spacing: 0; white-space: nowrap; }
+    .result { flex: 0 0 92px; min-width: 0; padding: 6px 8px; display: flex; flex-direction: column; justify-content: center; }
+    .result .big { font-size: 22px; }
+    .result .lbl { font-size: 9px; letter-spacing: .04em; }
+    .drow .chip { font-size: 10px; padding: 2px 6px; }
+    .actions { gap: 6px; }
+    .actions .btn { min-height: 52px; font-size: 16px; }
+  }
 </style>
 </head>
 <body>
