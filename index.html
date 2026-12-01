@@ -488,7 +488,7 @@
   .turnbanner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   @media (max-width: 900px) { .turnbanner { font-size: 18px; padding: 10px 20px; } }
   /* Narrow phones: the top bar has no room for the view button, so the swing stays on and the button is hidden. */
-  @media (max-width: 560px) { #btnTurnView { display: none !important; } }
+  @media (max-width: 560px) { #btnTurnView, #btnResetView { display: none !important; } }
   @media (prefers-reduced-motion: reduce) { .pcard.active { transform: none; } }
 </style>
 </head>
@@ -505,6 +505,7 @@
     <button class="iconbtn" id="btnMusic" type="button" aria-pressed="true">Music on</button>
     <button class="iconbtn" id="btnSfx" type="button" aria-pressed="true">Sound on</button>
     <button class="iconbtn" id="btnTurnView" type="button" aria-pressed="true" style="display:none">Turn view on</button>
+    <button class="iconbtn" id="btnResetView" type="button" title="Put the camera back to the default view">Reset view</button>
     <button class="iconbtn" id="btnMenu" type="button">Menu</button>
   </div>
 </header>
@@ -6184,6 +6185,11 @@ const VIEWER_ANGLE = (SIDE_ANGLE[0] + SIDE_ANGLE[1]) / 2;
 // A viewer (pl -1) sees both players from the middle. No swing. Cancels any swing that is still running.
 function setSideNow(pl) {
   ++turnToken;
+  // Clear any drag or zoom still moving under damping, or it would carry the camera off the default view.
+  const damp = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = damp;
   viewAngle = pl < 0 ? VIEWER_ANGLE : SIDE_ANGLE[pl];
   fitView();
 }
@@ -6851,6 +6857,15 @@ $('btnTurnView').onclick = () => {
   $('btnTurnView').textContent = 'Turn view ' + (session.turnView ? 'on' : 'off');
   $('btnTurnView').setAttribute('aria-pressed', String(session.turnView));
   if (session.turnView && game.st) turnView(game.st.turn);
+};
+// Reset view: back to the default side and distance. Clears any mouse rotation, zoom or pan, and stops a swing.
+// Online, the default is the browser's own seat (the middle for a watcher). On one screen with turn view on,
+// it is the side whose turn it is. Otherwise it is Gold's side.
+$('btnResetView').onclick = () => {
+  let pl = 0;
+  if (session.mode === 'online') pl = session.me;
+  else if (session.mode === 'hot' && session.turnView && game.st) pl = game.st.turn;
+  setSideNow(pl);
 };
 $('btnMenu').onclick = () => location.reload();
 // New game. Alone or on one screen, the page reloads. Online, the host starts the next game and sends it to the
