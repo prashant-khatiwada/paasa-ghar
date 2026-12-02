@@ -4,7 +4,7 @@ Paasa Ghar is a two-player race game for the browser. Two players race their pie
 
 ## Play
 
-Open the GitHub Pages link for this repository, or open `index.html` in a modern browser. Everything runs in the page, so no server is needed. Online play needs an internet connection.
+Open the GitHub Pages link for this repository, or open `index.html` in a modern browser. Everything runs in the page, so no server is needed. Online play needs an internet connection. https://prashant-khatiwada.github.io/paasa-ghar/
 
 On the menu, choose:
 
